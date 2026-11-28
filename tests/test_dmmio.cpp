@@ -9,7 +9,7 @@
 #include <dmmio/dutils.h>
 #include <dmmio/partitioning.h>
 
-#include <ccutils/mpi/mpi_macros.h>
+#include <ccutils/mpi/mpi_macros.hpp>
 
 #include <cstdint>
 #include <string.h>
@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
   dmmio::utils::ProcessGrid_print(dcoo->partitioning->grid);
   MPI_Barrier(MPI_COMM_WORLD);
 
-  MPI_ALL_PRINT(mmio::utils::COO_print_as_dense(dcoo->coo, std::string("Rank ") + std::to_string(world_rank), fp))
+  CCUTILS_MPI_ALL_PRINT(mmio::utils::COO_print_as_dense(dcoo->coo, std::string("Rank ") + std::to_string(world_rank), fp))
 
   uint32_t local_nnz = dcoo->coo->nnz;
   // Define the dbg_entry (which embed an entry and the entry owner)
@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
   } DbgEntry;
   DbgEntry* dbg_entries = (DbgEntry*)malloc(local_nnz * sizeof(DbgEntry));
 
-  // MPI_ALL_PRINT(
+  // CCUTILS_MPI_ALL_PRINT(
   //   fprintf(fp, "Rank %d, local nnz: %u, sizeof(DbgEntry): %u, dbg_entries: %p\n", world_rank, local_nnz, sizeof(DbgEntry), dbg_entries);
   //   fprintf(fp, "COO:\n");
   //   for (int i=0; i<local_nnz; i++) {
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
 
   // #define DEBUG
   #ifdef DEBUG
-  MPI_ALL_PRINT(
+  CCUTILS_MPI_ALL_PRINT(
     fprintf(fp, "Receved entries:\n");
     for (int i=0; i<local_nnz; i++) {
       fprintf(fp, "\t%lu, %lu, %lu --> %d\n", dbg_entries[i].entry.row, dbg_entries[i].entry.col, dbg_entries[i].entry.val, dbg_entries[i].owner);
@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
   );
 
   #ifdef DEBUG_ALLGHATERV
-  MPI_PROCESS_PRINT( MPI_COMM_WORLD, 0,
+  CCUTILS_MPI_PROCESS_PRINT( MPI_COMM_WORLD, 0,
       fprintf(stdout, "\n==================== ALLGATHERV CHECK ====================\n");
       fprintf(stdout, "Rank %d: gathered %d entries (total %d):\n", world_rank, total_entries, total_entries);
       for (int i = 0; i < total_entries; i++) {
@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
   if (world_rank == 0) fprintf(stdout, "Global to group index transform...\n");
   MPI_Barrier(MPI_COMM_WORLD);
   dmmio::partitioning::indextransform::transformCoo::global2group(dcoo);
-  MPI_ALL_PRINT(mmio::utils::COO_print_as_dense(dcoo->coo, std::string("Rank ") + std::to_string(world_rank), fp))
+  CCUTILS_MPI_ALL_PRINT(mmio::utils::COO_print_as_dense(dcoo->coo, std::string("Rank ") + std::to_string(world_rank), fp))
 
   delete meta;
   dmmio::DCOO_destroy(&dcoo);

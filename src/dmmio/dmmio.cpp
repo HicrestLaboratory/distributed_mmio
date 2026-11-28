@@ -8,8 +8,8 @@
 #include <cassert>
 #include <cstring>
 #include <ccutils/colors.h>
-#include <ccutils/macros.h>
-#include <ccutils/mpi/mpi_macros.h>
+#include <ccutils/macros.hpp>
+#include <ccutils/mpi/mpi_macros.hpp>
 
 #include "../../include/mmio/mmio.h"
 #include "../../include/mmio/io.h"
@@ -200,7 +200,7 @@ namespace dmmio {
 
 
     #ifdef DEBUG
-    MPI_ALL_PRINT(
+    CCUTILS_MPI_ALL_PRINT(
       for (int i=0; i<local_nnz; i++) {
         fprintf(fp, "\t%lu, %lu, %lu --> %d\n", entries[i].row, entries[i].col, entries[i].val, owner[i]);
       }
@@ -219,7 +219,7 @@ namespace dmmio {
     
 
     #ifdef DEBUG
-    MPI_ALL_PRINT(
+    CCUTILS_MPI_ALL_PRINT(
       fprintf(fp, "Sorted entries:\n");
       for (int i=0; i<local_nnz; i++) {
           fprintf(fp, "\t%lu, %lu, %lu --> %d\n", sorted_entries[i].row, sorted_entries[i].col, sorted_entries[i].val, owner[i]);
@@ -257,7 +257,7 @@ namespace dmmio {
 
   // #define DEBUG_ALLTOALLV
   #ifdef DEBUG_ALLTOALLV
-    MPI_ALL_PRINT(
+    CCUTILS_MPI_ALL_PRINT(
         fprintf(fp, "Rank %d of %d\n", rank, mpi_comm_size);
         fprintf(fp, "local_nnz: %d | total_recv: %d\n\n", local_nnz, total_recv);
 
