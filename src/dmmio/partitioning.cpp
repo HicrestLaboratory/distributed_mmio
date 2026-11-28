@@ -276,7 +276,7 @@ namespace dmmio::partitioning {
 
       template<typename IT, typename VT>
       void global2group(dmmio::DCOO<IT, VT>* dcoo) {
-          base(dcoo, global2group::row, global2group::row);
+          base(dcoo, global2group::row, global2group::col);
 
           Partitioning *part = dcoo->partitioning;
           dcoo->coo->nrows = part->group_rows;
@@ -285,7 +285,7 @@ namespace dmmio::partitioning {
 
       template<typename IT, typename VT>
       void group2local(dmmio::DCOO<IT, VT>* dcoo) {
-          base(dcoo, group2local::row, group2local::row);
+          base(dcoo, group2local::row, group2local::col);
 
           Partitioning *part = dcoo->partitioning;
           dcoo->coo->nrows = part->local_rows;
@@ -294,7 +294,7 @@ namespace dmmio::partitioning {
 
       template<typename IT, typename VT>
       void global2local(dmmio::DCOO<IT, VT>* dcoo) {
-          base(dcoo, global2local::row, global2local::row);
+          base(dcoo, global2local::row, global2local::col);
 
           Partitioning *part = dcoo->partitioning;
           dcoo->coo->nrows = part->local_rows;

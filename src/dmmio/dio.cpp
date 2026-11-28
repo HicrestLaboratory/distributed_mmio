@@ -160,6 +160,15 @@ namespace dmmio::io {
     self->global_cols = m;
   }
 
+  // Largest number of indices one of `nparts` owners can receive from `size` indices.
+  // The cyclic mapping deals chunks of ceil(size / nparts^2), so an owner can get
+  // `nparts` full chunks, which may exceed ceil(size / nparts).
+  static uint64_t max_part_size(uint64_t size, uint64_t nparts, bool cyclic) {
+    if (!cyclic) return PART_CHUNK_SIZE(size, nparts);
+    uint64_t chunk = PART_CHUNK_SIZE(size, nparts * nparts);
+    return nparts * chunk;
+  }
+
   void set_partitioning_group_dim (Partitioning *self) {
     CCUTILS_ASSERT((self->grid!=NULL), "%s call before self->grid set\n", __func__);
 
@@ -167,8 +176,14 @@ namespace dmmio::io {
       "%s call before matrix dim are set:\n\tglobal_rows: %lu\n\tglobal_cols: %lu\n", \
       __func__, self->global_rows, self->global_cols);
 
-    self->group_rows = PART_CHUNK_SIZE(self->global_rows, (self->grid)->row_size);
-    self->group_cols = PART_CHUNK_SIZE(self->global_cols, (self->grid)->col_size);
+    // Must match the global-to-group functions chosen in set_partitioning_functions
+    bool bcycle = self->type == PartitioningType::Bcycle || self->type == PartitioningType::BcycleCycle;
+    bool rslicing = self->type == PartitioningType::RowSlicing || self->type == PartitioningType::RowSlicingCycle;
+    bool cyclic_rows = bcycle || (rslicing && self->op == Operation::None);
+    bool cyclic_cols = bcycle || (rslicing && self->op != Operation::None);
+
+    self->group_rows = max_part_size(self->global_rows, (self->grid)->row_size, cyclic_rows);
+    self->group_cols = max_part_size(self->global_cols, (self->grid)->col_size, cyclic_cols);
   }
 
   void set_partitioning_local_dim (Partitioning *self) {
@@ -190,7 +205,11 @@ namespace dmmio::io {
     //         self->local_matrix_rows = self->group_rows;
     //         self->local_matrix_cols = PART_CHUNK_SIZE(self->group_cols, (self->grid)->pz);
     //     }
-    self->local_rows = PART_CHUNK_SIZE(self->group_rows, (self->grid)->node_size);
+    // Must match the group-to-local row function chosen in set_partitioning_functions
+    bool cyclic_local_rows = self->type == PartitioningType::NaiveCycle
+      || self->type == PartitioningType::BcycleCycle
+      || self->type == PartitioningType::RowSlicingCycle;
+    self->local_rows = max_part_size(self->group_rows, (self->grid)->node_size, cyclic_local_rows);
     self->local_cols = self->group_cols;
   }
 
@@ -257,12 +276,9 @@ namespace dmmio::io {
           self->globalrow2grouprow  = dmmio::partitioning::indextransform::base::naive;
         }
 
-        self->groupcol2localcol = self->op == Operation::None 
-          ? dmmio::partitioning::indextransform::base::naive
-          : dmmio::partitioning::indextransform::base::cycle;
-        self->grouprow2localrow = self->op == Operation::None
-          ? dmmio::partitioning::indextransform::base::cycle
-          : dmmio::partitioning::indextransform::base::naive;
+        // The intra-group split is along the rows for both operations (see internodeidowner)
+        self->groupcol2localcol = dmmio::partitioning::indextransform::base::naive;
+        self->grouprow2localrow = dmmio::partitioning::indextransform::base::cycle;
         break;
       }
 
@@ -324,37 +340,40 @@ namespace dmmio::io {
   ) {
     CCUTILS_ASSERT(is_bmtx, "Distributed read of non-binary MTX files is not supported yet"); // TODO implement
 
+    if (f == NULL) return NULL; // open_file_r already reported the error
+
+    // The parser needs the metadata even if the caller does not
+    Matrix_Metadata local_meta{};
+    if (meta == NULL) meta = &local_meta;
+
     IT nentries = 0, nnz_upperbound = 0;
-    if (f == NULL) {
-      printf("File pointer is NULL\n");
-      return NULL;
-    }
     int err = mmio::io::mm_parse_header<IT, VT>(f, nrows, ncols, nentries, nnz_upperbound, matcode, is_bmtx, meta);
     if (err != 0) {
       printf("Could not parse matrix header (error code: %d).\n", err);
       fclose(f);
       return NULL;
     }
-    
-    long int pos = ftell(f);
-    uint16_t line_size = meta->is_pattern ? (2 * meta->index_bytes) : (2 * meta->index_bytes + meta->value_bytes);
 
-    nentries = (rank < nnz_upperbound% mpi_comm_size) ? (nnz_upperbound / mpi_comm_size + 1) : (nnz_upperbound / mpi_comm_size);
+    size_t line_size = 2 * meta->index_bytes + (meta->is_pattern ? 0 : meta->value_bytes);
 
+    // Split the entries stored in the file: symmetric matrices hold only one triangle
+    size_t total = static_cast<size_t>(nentries);
+    size_t remainder = total % mpi_comm_size;
+    size_t local_entries = total / mpi_comm_size + (static_cast<size_t>(rank) < remainder ? 1 : 0);
+    size_t to_skip = total / mpi_comm_size * rank + std::min(static_cast<size_t>(rank), remainder);
 
-    uint32_t to_skip = (rank < nnz_upperbound % mpi_comm_size) ? (nentries * rank) : (nentries * rank + nnz_upperbound % mpi_comm_size);
-    Entry<IT, VT> *entries = (Entry<IT, VT> *)malloc(nentries * sizeof(Entry<IT, VT>));
+    // Leave room for the mirrored entries of symmetric matrices
+    size_t capacity = meta->is_symmetric ? 2 * local_entries : local_entries;
+    Entry<IT, VT> *entries = (Entry<IT, VT> *)malloc(std::max<size_t>(capacity, 1) * sizeof(Entry<IT, VT>));
 
-    if (fseek(f, to_skip*line_size, SEEK_CUR) != 0) {
+    if (fseek(f, to_skip * line_size, SEEK_CUR) != 0) {
       perror("fseek failed");
       fclose(f);
-      return(NULL);
+      free(entries);
+      return NULL;
     }
 
-    long int new_pos = ftell(f);
-    // fprintf(stdout, "[DEBUG at line %d] process %d: %u nentries, %u to skip, %ld is the starting position and %ld is the current position (%u B)\n", __LINE__, rank, nentries, to_skip, pos, new_pos, to_skip*line_size);
-
-    err = mm_read_mtx_crd_data<IT, VT>(f, nentries, entries, matcode, is_bmtx, meta->index_bytes, meta->value_bytes);
+    err = mm_read_mtx_crd_data<IT, VT>(f, local_entries, entries, matcode, is_bmtx, meta->index_bytes, meta->value_bytes);
     fclose(f);
     if (err != 0) {
       printf("Could not parse matrix data (error code: %d).\n", err);
@@ -362,7 +381,7 @@ namespace dmmio::io {
       return NULL;
     }
 
-    local_nnz = mm_duplicate_entries_for_symmetric_matrices(entries, nentries, local_nnz, meta);
+    local_nnz = mm_duplicate_entries_for_symmetric_matrices<IT, VT>(entries, local_entries, capacity, meta);
 
     return entries;
   }

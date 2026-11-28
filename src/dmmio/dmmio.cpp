@@ -72,15 +72,15 @@ namespace dmmio {
   }
 
   void Partitioning_destroy(Partitioning **partitioning) {
-    if (partitioning != NULL && *partitioning != NULL) {
-      if ((*partitioning)->grid != NULL) {
-        MPI_Comm_free(&((*partitioning)->grid->row_comm));
-        MPI_Comm_free(&((*partitioning)->grid->col_comm));
-        MPI_Comm_free(&((*partitioning)->grid->node_comm));
-        free((*partitioning)->grid);
-      }
+    if (partitioning == NULL || *partitioning == NULL) return;
+    if ((*partitioning)->grid != NULL) {
+      MPI_Comm_free(&((*partitioning)->grid->row_comm));
+      MPI_Comm_free(&((*partitioning)->grid->col_comm));
+      MPI_Comm_free(&((*partitioning)->grid->node_comm));
+      free((*partitioning)->grid);
     }
-    if (partitioning != NULL) free(partitioning);
+    free(*partitioning);
+    *partitioning = NULL;
   }
 
   template<typename IT, typename VT>
@@ -119,8 +119,8 @@ namespace dmmio {
         std::shuffle(perm, perm + nrows, g);
     }
 
-    // Give everyone the permutation vector
-    MPI_Bcast(perm, nrows, MPI_INT, 0, MPI_COMM_WORLD);
+    // Give everyone the permutation vector (as bytes, so that any IT works)
+    MPI_Bcast(perm, nrows * sizeof(IT), MPI_BYTE, 0, MPI_COMM_WORLD);
 
     return perm;
   }
@@ -148,11 +148,24 @@ namespace dmmio {
     bool is_bmtx, bool expl_val_for_bin_mtx, Matrix_Metadata* meta,
     int padding, bool permute,
     IT * perm_vec) {
+    // The parser needs the metadata even if the caller does not
+    Matrix_Metadata local_meta{};
+    if (meta == nullptr) meta = &local_meta;
+
     IT nrows, ncols, local_nnz;
     MM_typecode matcode;
     Entry<IT, VT> *entries = dmmio::io::mm_parse_file_distributed<IT, VT>(f, rank, mpi_comm_size, nrows, ncols, local_nnz, &matcode, is_bmtx, meta);
 
+    // If any rank failed to read, all must give up, otherwise the others hang in the collectives below
+    int read_ok = entries != NULL;
+    MPI_Allreduce(MPI_IN_PLACE, &read_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    if (!read_ok) {
+        free(entries);
+        return NULL;
+    }
+
     DCOO<IT, VT> *dcoo = (DCOO<IT, VT>*)malloc(sizeof(DCOO<IT, VT>));
+    dcoo->permutation = nullptr;
     if (permute) {
 
         if (perm_vec == nullptr) {
@@ -179,7 +192,6 @@ namespace dmmio {
         ncols++;
     }
 
-    if (entries == NULL) return NULL;
     Partitioning *partitioning = Partitioning_create(nrows, ncols, grid_rows, grid_cols, grid_node_size, partitioning_type, op);
 
     dcoo->partitioning = partitioning;
@@ -317,18 +329,12 @@ namespace dmmio {
 
   template<typename IT, typename VT>
   void DCOO_destroy(DCOO<IT, VT>** dcoo) {
-    if ((*dcoo)->permuted) {
-        free((*dcoo)->permutation);
-    }
-    if (dcoo != NULL && *dcoo != NULL) {
-      mmio::COO_destroy(&((*dcoo)->coo));
-      Partitioning_destroy(&((*dcoo)->partitioning));
-    }
-    // FIXME: double free or corruption (fasttop)
-    // if (dcoo != NULL) { 
-    //   free(*dcoo);
-    //   *dcoo = NULL;
-    // }
+    if (dcoo == NULL || *dcoo == NULL) return;
+    free((*dcoo)->permutation);
+    mmio::COO_destroy(&((*dcoo)->coo));
+    Partitioning_destroy(&((*dcoo)->partitioning));
+    free(*dcoo);
+    *dcoo = NULL;
   }
 
   template<typename IT, typename VT>

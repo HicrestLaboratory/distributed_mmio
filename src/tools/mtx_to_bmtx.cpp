@@ -30,12 +30,12 @@ int main(int argc, char const *argv[]) {
     } else {
       printf("Unknown option: %s\n", argv[arg_i]);
     }
+    ++arg_i;
   }
 
   using namespace mmio;
 
   Matrix_Metadata mtx_meta;
-  mtx_meta.value_bytes = double_val ? 8 : 4;
   CCUTILS_CPU_TIMER_INIT(COO_read)
   COO<uint64_t, double> *coo = COO_read<uint64_t, double>(filename.c_str(), false, &mtx_meta);
   CCUTILS_CPU_TIMER_CLOSE(COO_read)
@@ -59,6 +59,8 @@ int main(int argc, char const *argv[]) {
   if (converting_to_bmtx) {
     printf("Converting MTX file to BMTX...\n");
     out_filename += ".bmtx";
+    // Set after reading: parsing the input header overwrites this field
+    mtx_meta.value_bytes = double_val ? 8 : 4;
     COO_write(coo, out_filename.c_str(), true, &mtx_meta);
     printf("BMTX file written to %s\n", out_filename.c_str());
   } else {
