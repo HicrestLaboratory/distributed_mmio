@@ -191,6 +191,11 @@ namespace mmio {
   template<typename IT, typename VT>
   CSR<IT, VT>* COO2CSR(COO<IT, VT> * coo);
 
+  /// @brief Converts COO to CSC. Row indices are sorted within each column.
+  /// Values are copied only if `coo->val` is not NULL.
+  template<typename IT, typename VT>
+  CSC<IT, VT>* COO2CSC(COO<IT, VT> * coo);
+
   template<typename IT, typename VT>
   void CSX_destroy(CSX<IT, VT>** csx);
 

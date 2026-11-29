@@ -50,6 +50,7 @@ template<typename IT, typename VT> using CSX   = mmio::CSX<IT, VT>;
   template CSX<IT, VT>*  mmio::CSC2CSX(CSC<IT, VT> * csc);                \
   template COO<IT, VT>*  mmio::CSX2COO(CSX<IT, VT> * csx);                       \
   template CSR<IT, VT>*  mmio::COO2CSR(COO<IT, VT> * coo);                       \
+  template CSC<IT, VT>*  mmio::COO2CSC(COO<IT, VT> * coo);                       \
   template DENSE<IT,VT>* mmio::coo2dense(COO<IT, VT>* coo);               \
   template DENSE<IT,VT>* mmio::csr2dense(const CSR<IT,VT>* csr);          \
   template DENSE<IT,VT>* mmio::matmul(DENSE<IT,VT>* A, DENSE<IT,VT>* B);
@@ -479,6 +480,31 @@ namespace mmio {
 
   }
 
+
+  template<typename IT, typename VT>
+  CSC<IT, VT> * COO2CSC(COO<IT, VT> * coo) {
+    bool has_val = coo->val != NULL;
+    CSC<IT, VT> * csc = CSC_create<IT, VT>(coo->nrows, coo->ncols, coo->nnz, has_val);
+
+    // Order the entries by (col, row)
+    std::vector<size_t> order(coo->nnz);
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      if (coo->col[a] != coo->col[b]) return coo->col[a] < coo->col[b];
+      return coo->row[a] < coo->row[b];
+    });
+
+    for (IT j = 0; j <= coo->ncols; j++) csc->col_ptr[j] = 0;
+    for (IT k = 0; k < coo->nnz; k++) csc->col_ptr[coo->col[k] + 1]++;
+    for (IT j = 0; j < coo->ncols; j++) csc->col_ptr[j + 1] += csc->col_ptr[j];
+
+    for (IT k = 0; k < coo->nnz; k++) {
+      csc->row_idx[k] = coo->row[order[k]];
+      if (has_val) csc->val[k] = coo->val[order[k]];
+    }
+
+    return csc;
+  }
 
   template<typename IT, typename VT>
   void CSX_destroy(CSX<IT, VT> **csx) {
