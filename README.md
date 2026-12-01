@@ -183,3 +183,68 @@ build/mtx_to_bmtx path/to/.mtx [-d|--double-val] # Converts an MTX file to BMTX 
 ```
 
 > **NOTE** The size of indices selected automatically in order to maximize compression while mantaining integrity.
+
+# Dynamic Matrices (.mtxd / .bmtxd)
+
+A dynamic matrix is a list of edge **events**: insertions (`+1`) and deletions (`-1`), each with a timestamp.
+Build with `-DDMMIO_ENABLE_DYNAMIC=ON` (add `-DDMMIO_TOOLS=ON` for the converter). See `examples/dynamic`.
+
+## Formats
+
+The format is chosen by the file extension.
+
+`.mtxd` (text), indices 1-based, `value` only for `real` and `integer` matrices:
+```
+%%MatrixMarket dynamic-matrix coordinate <real|integer|pattern> <general|symmetric>
+% comments
+<nrows> <ncols> <nevents>
+row col op time [value]
+```
+
+`.bmtxd` (binary): same header plus `<idx_bytes> <val_bytes>` on the banner, then fixed-size records
+`row col (idx_bytes each, 0-based) | op (int8) | time (uint32) | value (val_bytes, absent for pattern)`.
+
+```bash
+build/mtxd_to_bmtxd file.mtxd [-d]   # to .bmtxd, values on 4 bytes (8 with -d)
+build/mtxd_to_bmtxd file.bmtxd       # to .mtxd
+```
+
+## Meaning and checks
+
+- **Valued matrices:** a missing edge has value 0; `+1` adds the value, `-1` subtracts it. An edge whose value
+  reaches 0 is removed; negative values are allowed; value 0 in the file is rejected.
+- **Pattern matrices:** `+1` only on a missing edge, `-1` only on an existing one.
+- Events of one edge at one timestamp are combined into a single net event (for pattern matrices the net
+  result must stay 0 or 1).
+- Every event at timestamp 0 must be `+1`.
+- Symmetric files store the lower triangle only; events are mirrored.
+
+All checks run while reading, before anything is built. Any error aborts with a message naming the event.
+
+## Result of a read
+
+Two independent parts, either of which can be skipped (`nullptr`) or freed at any time:
+
+- **Base:** the matrix at timestamp 0, as a standard `COO`, `CSR`, `CSC` or `CSX`, freed with its `*_destroy`.
+- **Event array** (`mmio::dynamic::EventArray`): the net events of timestamps >= 1, grouped by timestamp
+  (`times[s]`, events `step_ptr[s] .. step_ptr[s+1]-1`), each with a `Kind` (`Insert`, `Delete`, `Update`)
+  and a signed value change. Freed with `EventArray_destroy`.
+
+```c++
+#include <dynamic/dynamic.h>
+using namespace mmio::dynamic;
+
+mmio::CSR<uint32_t, double>* A;
+EventArray<uint32_t, double>* ev;
+read("graph.mtxd", &A, &ev);            // or read_events(...) for the events only
+
+while (step_forward(A, ev)) { /* A is the matrix at current_time(ev) */ }
+while (step_back(A, ev))    { /* undo, back to timestamp 0 */ }
+
+// Or by hand: look at a full step, then apply it
+StepView<uint32_t, double> s = next_step(ev);
+update(A, s);  move_forward(ev);
+update(A, prev_step(ev), Direction::Backward);  move_back(ev);
+```
+
+Value types must be signed (`float`, `double`), since changes can be negative.

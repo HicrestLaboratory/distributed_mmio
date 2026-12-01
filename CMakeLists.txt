@@ -51,3 +51,22 @@ if(DMMIO_ENABLE_MPI)
         target_link_libraries(mtx_to_bmtx PRIVATE MPI::MPI_C MPI::MPI_CXX ccutils::ccutils_mpi)
     endif()
 endif()
+
+# ---------------- Dynamic matrices (Optional) ----------------
+option(DMMIO_ENABLE_DYNAMIC "Enable dynamic matrices (.mtxd/.bmtxd)" OFF)
+if(DMMIO_ENABLE_DYNAMIC)
+    message("DMMIO: Enabling dynamic module")
+    target_sources(dmmio PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/dio.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/events.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/update.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/dynamic.cpp
+    )
+    if(DMMIO_TOOLS)
+        add_executable(mtxd_to_bmtxd ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/mtxd_to_bmtxd.cpp)
+        target_link_libraries(mtxd_to_bmtxd PRIVATE dmmio)
+        if(DMMIO_ENABLE_MPI)
+            target_link_libraries(mtxd_to_bmtxd PRIVATE MPI::MPI_C MPI::MPI_CXX)
+        endif()
+    endif()
+endif()
