@@ -62,6 +62,9 @@ if(DMMIO_ENABLE_DYNAMIC)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/update.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/dynamic.cpp
     )
+    if(DMMIO_ENABLE_MPI)
+        target_sources(dmmio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/dynamic/ddynamic.cpp)
+    endif()
     if(DMMIO_TOOLS)
         add_executable(mtxd_to_bmtxd ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/mtxd_to_bmtxd.cpp)
         target_link_libraries(mtxd_to_bmtxd PRIVATE dmmio)

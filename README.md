@@ -203,6 +203,7 @@ row col op time [value]
 
 `.bmtxd` (binary): same header plus `<idx_bytes> <val_bytes>` on the banner, then fixed-size records
 `row col (idx_bytes each, 0-based) | op (int8) | time (uint32) | value (val_bytes, absent for pattern)`.
+The distributed read requires `.bmtxd`.
 
 ```bash
 build/mtxd_to_bmtxd file.mtxd [-d]   # to .bmtxd, values on 4 bytes (8 with -d)
@@ -246,5 +247,9 @@ StepView<uint32_t, double> s = next_step(ev);
 update(A, s);  move_forward(ev);
 update(A, prev_step(ev), Direction::Backward);  move_back(ev);
 ```
+
+Distributed (`#include <dynamic/ddynamic.h>`): `dmmio::dynamic::read(file, size, rank, grid_rows, grid_cols,
+node_size, part_type, op, &partitioning, &base, &events)`. Every event of an edge goes to the rank owning it,
+the base keeps global indices, and all ranks get the same steps, so updates need no communication.
 
 Value types must be signed (`float`, `double`), since changes can be negative.
