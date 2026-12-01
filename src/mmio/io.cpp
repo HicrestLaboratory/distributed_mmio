@@ -10,7 +10,7 @@
 #include <cstdint>
 
 #include <ccutils/colors.h>
-#include <ccutils/macros.h>
+#include <ccutils/macros.hpp>
 
 #include "../../include/mmio/macros.h"
 #include "../../include/mmio/mmio.h"
@@ -434,7 +434,7 @@ namespace mmio::io {
     }
 
     int err = write_matrix_market_header(f, meta, index_bytes, coo->nrows, coo->ncols, nentries);
-    printf("%s\n", meta->mm_header);
+    printf("%s\n", meta->mm_header.c_str());
     if (err != 0) {
       fprintf(stderr, "Something went wrong writing the file header.\n");
       fclose(f);
@@ -594,8 +594,10 @@ namespace mmio::io {
     ncols = static_cast<IT>(_ncols);
     nentries = static_cast<IT>(_nentries);
 
-    meta->index_bytes = idx_bytes;
-    meta->value_bytes = value_bytes;
+    if (meta) {
+      meta->index_bytes = idx_bytes;
+      meta->value_bytes = value_bytes;
+    }
 
     mm_set_metadata(meta, matcode);
 
@@ -636,9 +638,15 @@ namespace mmio::io {
 
   template<typename IT, typename VT>
   Entry<IT, VT>* mm_parse_file(FILE *f, IT &nrows, IT &ncols, IT &nnz, MM_typecode *matcode, bool is_bmtx, Matrix_Metadata* meta) {
+    if (f == NULL) return NULL; // open_file_r already reported the error
+
+    // The parser needs the metadata even if the caller does not
+    Matrix_Metadata local_meta{};
+    if (meta == NULL) meta = &local_meta;
+
     IT nentries = 0, nnz_upperbound = 0;
     int err = mm_parse_header<IT, VT>(f, nrows, ncols, nentries, nnz_upperbound, matcode, is_bmtx, meta);
-    if (f == NULL || err != 0) {
+    if (err != 0) {
       printf("Could not parse matrix header (error code: %d).\n", err);
       fclose(f);
       return NULL;

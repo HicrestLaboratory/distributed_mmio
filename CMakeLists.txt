@@ -13,7 +13,8 @@ include(FetchContent)
 FetchContent_Declare(
     ccutils
     GIT_REPOSITORY https://github.com/ThomasPasquali/ccutils.git
-    GIT_TAG        main
+    # Pinned so that upstream changes cannot silently break the build
+    GIT_TAG        abb6fedd535e4c34f61baf8d449927a9fc1d5d2d
 )
 FetchContent_MakeAvailable(ccutils)
 

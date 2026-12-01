@@ -77,6 +77,10 @@ int main(int argc, char** argv) {
     (dmmio::PartitioningType)part_num, transpose_flag ? dmmio::Operation::Transpose : dmmio::Operation::None,
     false, meta
   );
+  if (dcoo == nullptr) {
+    MPI_Finalize();
+    return EXIT_FAILURE;
+  }
 
   MPI_Barrier(MPI_COMM_WORLD);
   dmmio::utils::ProcessGrid_print(dcoo->partitioning->grid);
